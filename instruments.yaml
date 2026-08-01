@@ -1,0 +1,4 @@
+# Instrument registry (USER CONTENT). The backbone knows no tickers — every
+# instrument the engine touches must be declared here. See fixtures/instruments.yaml
+# for a worked example. Format: a top-level `instruments:` list.
+instruments: []

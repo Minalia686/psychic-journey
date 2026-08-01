@@ -1,0 +1,45 @@
+# TEST-ONLY instrument registry. Four instruments spanning the shapes the
+# backbone must handle: EUR equity, GBP pence-scaled equity, USD commodity
+# future, and an FX pair used for currency conversion.
+instruments:
+  - id: SAF_PA
+    name: Safran SA
+    asset_class: equity
+    currency: EUR
+    calendar: XPAR
+    price_scale: 1.0
+    sources:
+      - source: yfinance
+        symbol: SAF.PA
+        priority: 0
+
+  - id: RR_L
+    name: Rolls-Royce Holdings plc
+    asset_class: equity
+    currency: GBP          # pence feed handled via price_scale, not "GBp"
+    calendar: XLON
+    price_scale: 0.01
+    sources:
+      - source: yfinance
+        symbol: RR.L
+        priority: 0
+
+  - id: HG_F
+    name: Copper Futures (front month)
+    asset_class: commodity_future
+    currency: USD
+    calendar: CME
+    sources:
+      - source: yfinance
+        symbol: HG=F
+        priority: 0
+
+  - id: EURUSD
+    name: Euro / US Dollar
+    asset_class: fx
+    currency: USD
+    calendar: 24x5
+    sources:
+      - source: yfinance
+        symbol: EURUSD=X
+        priority: 0

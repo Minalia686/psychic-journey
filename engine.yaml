@@ -1,0 +1,65 @@
+# Strategy Engine runtime configuration.
+# Paths are relative to the repository root unless absolute.
+
+paths:
+  data_dir: data
+  bars_dir: data/bars
+  db_path: data/engine.db
+  instruments: instruments.yaml
+  strategies_dir: strategies
+
+# Calendars are data, not code. Each id maps to a weekmask, a session close
+# time and a timezone. 24x5 / 24x7 are special cases with no session close.
+# v1 only needs "is a new daily bar expected since t?".
+calendars:
+  XPAR:
+    timezone: Europe/Paris
+    weekmask: "Mon Tue Wed Thu Fri"
+    session_close: "17:30"
+    holidays: []
+  XLON:
+    timezone: Europe/London
+    weekmask: "Mon Tue Wed Thu Fri"
+    session_close: "16:30"
+    holidays: []
+  XNYS:
+    timezone: America/New_York
+    weekmask: "Mon Tue Wed Thu Fri"
+    session_close: "16:00"
+    holidays: []
+  CME:
+    timezone: America/Chicago
+    weekmask: "Mon Tue Wed Thu Fri"
+    session_close: "17:00"
+    holidays: []
+  "24x5":
+    timezone: UTC
+    weekmask: "Mon Tue Wed Thu Fri"
+    session_close: null
+    holidays: []
+  "24x7":
+    timezone: UTC
+    weekmask: "Mon Tue Wed Thu Fri Sat Sun"
+    session_close: null
+    holidays: []
+
+# Freshness gate defaults (§8.2).
+freshness:
+  daily_grace_hours: 18
+  intraday_grace_multiple: 2
+
+# Default cooldown applied when a condition does not set its own (§4).
+defaults:
+  cooldown: 7d
+  freshness: 1d
+
+# Simple per-source token bucket (§6).
+rate_limits:
+  default_requests_per_minute: 30
+
+# APScheduler job cadences (§9), all overridable.
+schedules:
+  pipeline: "hourly"
+  catalyst_check: "daily 08:00 Europe/Budapest"
+  hygiene: "weekly"
+  digest: "Sunday 17:00"

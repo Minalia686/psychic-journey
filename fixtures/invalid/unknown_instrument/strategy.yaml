@@ -1,0 +1,16 @@
+# Invalid: references an instrument id that is not in the registry.
+id: unknown-instrument
+state: watching
+thesis: References an instrument that does not exist in the registry.
+instruments:
+  - SAF_PA
+  - NOPE_XX
+premises:
+  - id: p1
+    claim: placeholder claim
+    observable: placeholder observable
+conditions:
+  - id: kill1
+    kind: KILL
+    when: "close('SAF_PA') <= 100"
+    action: exit

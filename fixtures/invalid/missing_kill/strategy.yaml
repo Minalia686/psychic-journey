@@ -1,0 +1,15 @@
+# Invalid: a non-research strategy with no KILL condition. Must fail validation.
+id: missing-kill
+state: watching
+thesis: A non-research strategy that forgot its KILL condition.
+instruments:
+  - SAF_PA
+premises:
+  - id: p1
+    claim: placeholder claim
+    observable: placeholder observable
+conditions:
+  - id: buy_only
+    kind: BUY
+    when: "close('SAF_PA') <= 100"
+    action: buy something

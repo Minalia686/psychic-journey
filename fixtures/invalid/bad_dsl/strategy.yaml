@@ -1,0 +1,15 @@
+# Invalid: a condition whose DSL uses forbidden syntax (attribute access).
+id: bad-dsl
+state: watching
+thesis: A condition with disallowed DSL syntax.
+instruments:
+  - SAF_PA
+premises:
+  - id: p1
+    claim: placeholder claim
+    observable: placeholder observable
+conditions:
+  - id: kill1
+    kind: KILL
+    when: "close('SAF_PA').__class__ <= 100"
+    action: exit

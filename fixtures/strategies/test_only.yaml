@@ -1,0 +1,31 @@
+# TEST-ONLY strategy manifest — not real strategy content. Exercises BUY, KILL
+# and REVIEW conditions plus FX conversion (in_ccy / max_n_ccy via the EURUSD pair).
+id: test-only
+state: watching
+thesis: TEST-ONLY fixture strategy used to validate the backbone end to end.
+instruments:
+  - SAF_PA
+  - RR_L
+  - HG_F
+premises:
+  - id: copper_demand
+    claim: Structural copper demand keeps the front-month bid.
+    observable: HG_F close relative to its 200-day SMA
+conditions:
+  - id: entry_t1
+    kind: BUY
+    when: "close('SAF_PA') <= 306"
+    action: BUY tranche 1 = X% of target
+    cooldown: 7d
+  - id: copper_kill
+    kind: KILL
+    when: "close('HG_F') / sma('HG_F', 200) < 0.9"
+    action: Exit — copper thesis broken
+  - id: usd_drawdown_review
+    kind: REVIEW
+    when: "in_ccy('SAF_PA', 'USD') < 0.85 * max_n_ccy('SAF_PA', 'USD', 250)"
+    action: Review the position in USD terms
+catalysts:
+  - date: 2026-09-01
+    event: Safran H1 results
+    review: required
