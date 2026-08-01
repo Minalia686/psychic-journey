@@ -28,6 +28,7 @@ class EngineConfig:
     overlap_bars: int = 5
     calendars: dict[str, CalendarConfig] = field(default_factory=dict)
     daily_grace_hours: float = 18.0
+    intraday_grace_multiple: float = 2.0
 
 
 def _parse_calendar(raw: dict) -> CalendarConfig:
@@ -68,4 +69,5 @@ def load_config(config_path: Path | None = None) -> EngineConfig:
         rate_limit_rpm=int(rate_limits.get("default_requests_per_minute", 30)),
         calendars=calendars,
         daily_grace_hours=float(freshness.get("daily_grace_hours", 18)),
+        intraday_grace_multiple=float(freshness.get("intraday_grace_multiple", 2)),
     )

@@ -11,6 +11,7 @@ import typer
 import yaml
 
 from engine.config import load_config
+from engine.evaluate import evaluate_all, format_alert, load_registry_for_evaluate
 from engine.ingest import backfill_instrument, ingest_all, load_registry_for_ingest
 from engine.process import load_registry_for_process, process_all
 from engine.registry import load_and_validate, load_instruments
@@ -217,6 +218,52 @@ def process(
 
     if failures:
         raise typer.Exit(code=1)
+
+
+@app.command(name="evaluate")
+def evaluate_cmd(
+    config: Annotated[
+        Path,
+        typer.Option("--config", help="Path to engine.yaml runtime config."),
+    ] = _DEFAULT_CONFIG,
+    instruments: Annotated[
+        Path | None,
+        typer.Option("--instruments", help="Path to instruments.yaml (overrides engine.yaml)."),
+    ] = None,
+    strategies: Annotated[
+        Path | None,
+        typer.Option("--strategies", help="Path to strategies/ directory (overrides engine.yaml)."),
+    ] = None,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help="Evaluate without writing alerts or state."),
+    ] = False,
+) -> None:
+    """Process conditions and fire alerts (or print results in dry-run mode)."""
+    cfg = load_config(config)
+    if instruments is not None:
+        cfg = replace(cfg, instruments_path=instruments)
+    if strategies is not None:
+        cfg = replace(cfg, strategies_dir=strategies)
+
+    registry = load_registry_for_evaluate(cfg)
+    result = evaluate_all(registry, cfg, dry_run=dry_run)
+
+    for outcome in result.outcomes:
+        if outcome.fired or dry_run:
+            strategy = registry.strategies[outcome.strategy_id]
+            condition = next(c for c in strategy.conditions if c.id == outcome.condition_id)
+            line = format_alert(outcome, strategy, condition)
+            if outcome.fired:
+                typer.secho(line, fg=typer.colors.GREEN)
+            elif dry_run:
+                typer.echo(line)
+        elif outcome.skip_reason:
+            typer.echo(
+                f"{outcome.strategy_id}/{outcome.condition_id}: skipped ({outcome.skip_reason})"
+            )
+
+    typer.echo(f"Done: {result.alerts_fired} alert(s) fired.")
 
 
 def main() -> None:

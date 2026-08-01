@@ -4,9 +4,7 @@ Boolean expressions over a whitelisted function registry. Expressions are parsed
 with ``ast.parse(mode="eval")`` and validated by an explicit node-walk against a
 whitelist. ``eval``/``exec``/``compile``-and-run are never used, anywhere.
 
-M1 provides parse + validation (whitelist, function/arity/arg-kind checks, and
-registry-aware instrument/FX-pair resolution). Evaluation against the store is a
-later milestone.
+M1 provides parse + validation; M4 adds evaluation via ``conditions/evaluator.py``.
 """
 
 from __future__ import annotations
