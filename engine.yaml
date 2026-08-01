@@ -3,6 +3,7 @@
 
 paths:
   data_dir: data
+  raw_bars_dir: data/raw_bars
   bars_dir: data/bars
   db_path: data/engine.db
   instruments: instruments.yaml

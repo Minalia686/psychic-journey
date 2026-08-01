@@ -38,7 +38,7 @@ def ingest_instrument(
     conn,
     instrument: Instrument,
     *,
-    bars_dir: Path,
+    raw_bars_dir: Path,
     resolution: Resolution = Resolution.D1,
     start: datetime | None = None,
     end: datetime | None = None,
@@ -88,7 +88,7 @@ def ingest_instrument(
                 )
 
             store_df = _attach_source(df, mapping.source)
-            path = barsmod.parquet_path(bars_dir, instrument.id, resolution)
+            path = barsmod.parquet_path(raw_bars_dir, instrument.id, resolution)
             before = barsmod.read_bars(path)
             merged = barsmod.upsert_bars(path, store_df)
             rows_added = len(merged) - len(before)
@@ -141,7 +141,7 @@ def ingest_all(
                 ingest_instrument(
                     conn,
                     instrument,
-                    bars_dir=config.bars_dir,
+                    raw_bars_dir=config.raw_bars_dir,
                     fixture_root=fixture_root,
                     rate_limit_rpm=config.rate_limit_rpm,
                     overlap_bars=config.overlap_bars,
@@ -165,7 +165,7 @@ def backfill_instrument(
         return ingest_instrument(
             conn,
             instrument,
-            bars_dir=config.bars_dir,
+            raw_bars_dir=config.raw_bars_dir,
             start=start,
             fixture_root=fixture_root,
             rate_limit_rpm=config.rate_limit_rpm,

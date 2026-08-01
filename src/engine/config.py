@@ -2,21 +2,41 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
 
 
 @dataclass(frozen=True)
+class CalendarConfig:
+    timezone: str
+    weekmask: str
+    session_close: str | None
+    holidays: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class EngineConfig:
     data_dir: Path
+    raw_bars_dir: Path
     bars_dir: Path
     db_path: Path
     instruments_path: Path
     strategies_dir: Path
     rate_limit_rpm: int
     overlap_bars: int = 5
+    calendars: dict[str, CalendarConfig] = field(default_factory=dict)
+    daily_grace_hours: float = 18.0
+
+
+def _parse_calendar(raw: dict) -> CalendarConfig:
+    return CalendarConfig(
+        timezone=str(raw.get("timezone", "UTC")),
+        weekmask=str(raw.get("weekmask", "Mon Tue Wed Thu Fri")),
+        session_close=raw.get("session_close"),
+        holidays=tuple(raw.get("holidays") or ()),
+    )
 
 
 def load_config(config_path: Path | None = None) -> EngineConfig:
@@ -30,13 +50,22 @@ def load_config(config_path: Path | None = None) -> EngineConfig:
 
     paths = data.get("paths", {}) if isinstance(data.get("paths"), dict) else {}
     rate_limits = data.get("rate_limits", {}) if isinstance(data.get("rate_limits"), dict) else {}
+    freshness = data.get("freshness", {}) if isinstance(data.get("freshness"), dict) else {}
+    calendars_raw = data.get("calendars", {}) if isinstance(data.get("calendars"), dict) else {}
 
     data_dir = Path(paths.get("data_dir", "data"))
+    calendars = {
+        key: _parse_calendar(val) for key, val in calendars_raw.items() if isinstance(val, dict)
+    }
+
     return EngineConfig(
         data_dir=data_dir,
+        raw_bars_dir=Path(paths.get("raw_bars_dir", data_dir / "raw_bars")),
         bars_dir=Path(paths.get("bars_dir", data_dir / "bars")),
         db_path=Path(paths.get("db_path", data_dir / "engine.db")),
         instruments_path=Path(paths.get("instruments", "instruments.yaml")),
         strategies_dir=Path(paths.get("strategies_dir", "strategies")),
         rate_limit_rpm=int(rate_limits.get("default_requests_per_minute", 30)),
+        calendars=calendars,
+        daily_grace_hours=float(freshness.get("daily_grace_hours", 18)),
     )

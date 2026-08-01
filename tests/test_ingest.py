@@ -25,6 +25,7 @@ FIXTURE_ROOT = FIXTURES / "bars"
 def engine_config(tmp_path: Path) -> EngineConfig:
     return EngineConfig(
         data_dir=tmp_path / "data",
+        raw_bars_dir=tmp_path / "data" / "raw_bars",
         bars_dir=tmp_path / "data" / "bars",
         db_path=tmp_path / "data" / "engine.db",
         instruments_path=FIXTURES / "instruments.yaml",
@@ -39,7 +40,7 @@ def test_incremental_ingest_is_byte_identical(engine_config: EngineConfig):
     assert all(r.ok for r in first)
 
     paths = [
-        barsmod.parquet_path(engine_config.bars_dir, inst_id, Resolution.D1)
+        barsmod.parquet_path(engine_config.raw_bars_dir, inst_id, Resolution.D1)
         for inst_id in registry.instruments
     ]
     first_bytes = {p: p.read_bytes() for p in paths}
@@ -67,7 +68,7 @@ def test_source_fallback_uses_stooq(tmp_path: Path, engine_config: EngineConfig)
         result = ingest_instrument(
             conn,
             inst,
-            bars_dir=engine_config.bars_dir,
+            raw_bars_dir=engine_config.raw_bars_dir,
             fixture_root=FIXTURE_ROOT,
             rate_limit_rpm=1000,
         )
@@ -76,7 +77,7 @@ def test_source_fallback_uses_stooq(tmp_path: Path, engine_config: EngineConfig)
 
     assert result.ok
     assert result.source == "stooq"
-    path = barsmod.parquet_path(engine_config.bars_dir, inst.id, Resolution.D1)
+    path = barsmod.parquet_path(engine_config.raw_bars_dir, inst.id, Resolution.D1)
     stored = barsmod.read_bars(path)
     assert len(stored) == 5
 
@@ -93,7 +94,7 @@ def test_backfill_cli_path(engine_config: EngineConfig):
     assert result.ok
     assert result.rows_fetched == 5
 
-    path = barsmod.parquet_path(engine_config.bars_dir, "HG_F", Resolution.D1)
+    path = barsmod.parquet_path(engine_config.raw_bars_dir, "HG_F", Resolution.D1)
     stored = barsmod.read_bars(path)
     assert stored["source"].iloc[0] == "yfinance"
 
