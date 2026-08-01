@@ -13,11 +13,12 @@ from enum import Enum, auto
 
 
 class ArgKind(Enum):
-    INSTRUMENT = auto()  # canonical instrument id string literal, must exist in registry
-    PAIR = auto()  # FX pair, itself a registered instrument id (e.g. "EURUSD")
-    CCY = auto()  # ISO-4217 currency string literal
-    WINDOW = auto()  # positive integer literal (lookback length)
-    LEVEL = auto()  # numeric price/level operand
+    INSTRUMENT = auto()
+    PAIR = auto()
+    CCY = auto()
+    WINDOW = auto()
+    LEVEL = auto()
+    SERIES = auto()
 
 
 @dataclass(frozen=True)
@@ -59,13 +60,11 @@ FUNCTIONS: dict[str, FunctionSpec] = {
     # Cross detection (previous vs latest bar).
     "cross_below": _spec("cross_below", ArgKind.INSTRUMENT, ArgKind.LEVEL),
     "cross_above": _spec("cross_above", ArgKind.INSTRUMENT, ArgKind.LEVEL),
+    # Macro / positioning series (M8).
+    "series": _spec("series", ArgKind.SERIES),
+    "series_pctile": _spec("series_pctile", ArgKind.SERIES, ArgKind.WINDOW),
 }
 
-# Reserved names: parse, but reject with a "not yet implemented" message until
-# their milestone. Reserving them now means those conditions land later without a
-# grammar change.
 RESERVED: dict[str, str] = {
-    "series": "milestone M8",
-    "series_pctile": "milestone M8",
     "event_field": "milestone M9",
 }

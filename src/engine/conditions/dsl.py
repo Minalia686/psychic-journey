@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from engine.conditions.functions import FUNCTIONS, RESERVED, ArgKind
 
 if TYPE_CHECKING:
-    from engine.models import Instrument
+    from engine.models import Instrument, SeriesSpec
 
 
 class DSLValidationError(Exception):
@@ -61,6 +61,7 @@ class ParsedExpr:
     expression: str
     functions: set[str] = field(default_factory=set)
     instruments: set[str] = field(default_factory=set)
+    series_ids: set[str] = field(default_factory=set)
     # (instrument_id, target_ccy) pairs that require an FX conversion.
     fx_requirements: list[tuple[str, str]] = field(default_factory=list)
 
@@ -69,6 +70,7 @@ class _Validator:
     def __init__(self) -> None:
         self.functions: set[str] = set()
         self.instruments: set[str] = set()
+        self.series_ids: set[str] = set()
         self.fx_requirements: list[tuple[str, str]] = []
 
     def check(self, node: ast.AST) -> None:
@@ -129,6 +131,9 @@ class _Validator:
                 self.instruments.add(value)
                 if kind == ArgKind.INSTRUMENT:
                     instrument_arg = value
+            elif kind == ArgKind.SERIES:
+                value = self._const_str(arg_node, name, "series id")
+                self.series_ids.add(value)
             elif kind == ArgKind.CCY:
                 ccy_arg = self._const_str(arg_node, name, "currency")
             elif kind == ArgKind.WINDOW:
@@ -159,12 +164,21 @@ class _Validator:
         raise DSLValidationError(f"window argument to {fn!r} must be an integer literal")
 
 
-def _resolve_registry(parsed: ParsedExpr, instruments: dict[str, Instrument]) -> list[str]:
+def _resolve_registry(
+    parsed: ParsedExpr,
+    instruments: dict[str, Instrument],
+    series: dict[str, SeriesSpec] | None = None,
+) -> list[str]:
     """Return human-readable errors for references that don't resolve."""
     errors: list[str] = []
     for inst_id in sorted(parsed.instruments):
         if inst_id not in instruments:
             errors.append(f"references unregistered instrument {inst_id!r}")
+
+    if series is not None:
+        for series_id in sorted(parsed.series_ids):
+            if series_id not in series:
+                errors.append(f"references unregistered series {series_id!r}")
 
     for inst_id, target_ccy in parsed.fx_requirements:
         inst = instruments.get(inst_id)
@@ -182,7 +196,11 @@ def _resolve_registry(parsed: ParsedExpr, instruments: dict[str, Instrument]) ->
     return errors
 
 
-def validate_expression(expr: str, instruments: dict[str, Instrument] | None = None) -> ParsedExpr:
+def validate_expression(
+    expr: str,
+    instruments: dict[str, Instrument] | None = None,
+    series: dict[str, SeriesSpec] | None = None,
+) -> ParsedExpr:
     """Parse and validate a DSL expression.
 
     Raises ``DSLValidationError`` on any syntax, whitelist, function or argument
@@ -200,11 +218,12 @@ def validate_expression(expr: str, instruments: dict[str, Instrument] | None = N
         expression=expr,
         functions=validator.functions,
         instruments=validator.instruments,
+        series_ids=validator.series_ids,
         fx_requirements=validator.fx_requirements,
     )
 
     if instruments is not None:
-        errors = _resolve_registry(parsed, instruments)
+        errors = _resolve_registry(parsed, instruments, series)
         if errors:
             raise DSLValidationError("; ".join(errors))
 

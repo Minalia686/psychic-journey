@@ -28,7 +28,11 @@ def _config(tmp_path: Path) -> EngineConfig:
 
 def test_build_digest_includes_strategy(tmp_path):
     config = _config(tmp_path)
-    result = load_and_validate(config.instruments_path, config.strategies_dir)
+    result = load_and_validate(
+        config.instruments_path,
+        config.strategies_dir,
+        FIXTURES / "series.yaml",
+    )
     assert result.ok
     text = build_digest(result.registry, config, now=datetime(2026, 8, 1, tzinfo=UTC))
     assert "test-only" in text
@@ -38,7 +42,11 @@ def test_build_digest_includes_strategy(tmp_path):
 
 def test_hygiene_nudges_stale_thesis(tmp_path):
     config = _config(tmp_path)
-    result = load_and_validate(config.instruments_path, config.strategies_dir)
+    result = load_and_validate(
+        config.instruments_path,
+        config.strategies_dir,
+        FIXTURES / "series.yaml",
+    )
     assert result.ok
     conn = dbmod.init_db(config.db_path)
     sender = CaptureSender()

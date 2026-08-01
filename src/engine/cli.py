@@ -21,6 +21,7 @@ from engine.scheduler import (
     run_foreground,
     run_hygiene_once,
 )
+from engine.series_ingest import ingest_all_series
 from engine.simulate import parse_price_spec, simulate_strategy
 from engine.status import build_status_report
 
@@ -39,16 +40,18 @@ def _root() -> None:
     """Strategy Engine command group (keeps subcommands named as more are added)."""
 
 
-def _config_paths(config: Path) -> tuple[Path, Path]:
-    """Resolve (instruments_path, strategies_dir) from engine.yaml, with fallbacks."""
+def _config_paths(config: Path) -> tuple[Path, Path, Path]:
+    """Resolve registry paths from engine.yaml, with fallbacks."""
     instruments = _DEFAULT_INSTRUMENTS
     strategies = _DEFAULT_STRATEGIES
+    series = Path("series.yaml")
     if config.exists():
         data = yaml.safe_load(config.read_text(encoding="utf-8")) or {}
         paths = data.get("paths", {}) if isinstance(data, dict) else {}
         instruments = Path(paths.get("instruments", instruments))
         strategies = Path(paths.get("strategies_dir", strategies))
-    return instruments, strategies
+        series = Path(paths.get("series", series))
+    return instruments, strategies, series
 
 
 @app.command()
@@ -67,11 +70,12 @@ def validate(
     ] = _DEFAULT_CONFIG,
 ) -> None:
     """Validate instruments.yaml and strategies/ (schema + DSL). Exit nonzero on any error."""
-    cfg_instruments, cfg_strategies = _config_paths(config)
+    cfg_instruments, cfg_strategies, cfg_series = _config_paths(config)
     instruments_path = instruments or cfg_instruments
     strategies_dir = strategies or cfg_strategies
+    series_path = cfg_series
 
-    result = load_and_validate(instruments_path, strategies_dir)
+    result = load_and_validate(instruments_path, strategies_dir, series_path)
 
     if result.ok:
         typer.echo(
@@ -120,6 +124,41 @@ def ingest(
         else:
             typer.secho(
                 f"{result.instrument_id}: FAILED ({result.error})",
+                fg=typer.colors.RED,
+                err=True,
+            )
+
+    if failures:
+        raise typer.Exit(code=1)
+
+
+@app.command("ingest-series")
+def ingest_series_cmd(
+    config: Annotated[
+        Path,
+        typer.Option("--config", help="Path to engine.yaml runtime config."),
+    ] = _DEFAULT_CONFIG,
+    fixtures: Annotated[
+        Path | None,
+        typer.Option("--fixtures", help="Offline fixture root (fixtures/series parent)."),
+    ] = None,
+) -> None:
+    """Incrementally ingest macro/positioning series from the series registry."""
+    cfg = load_config(config)
+    registry = load_registry_for_evaluate(cfg)
+    fixture_root = fixtures
+    results = ingest_all_series(registry, cfg, fixture_root=fixture_root)
+
+    failures = [r for r in results if not r.ok]
+    for result in results:
+        if result.ok:
+            typer.echo(
+                f"{result.series_id}: {result.rows_fetched} fetched, "
+                f"{result.rows_stored} new rows via {result.source}"
+            )
+        else:
+            typer.secho(
+                f"{result.series_id}: FAILED ({result.error})",
                 fg=typer.colors.RED,
                 err=True,
             )

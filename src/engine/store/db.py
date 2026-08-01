@@ -340,3 +340,52 @@ def _parse_dt(value: str) -> datetime:
     if dt.tzinfo is None:
         return dt.replace(tzinfo=UTC)
     return dt.astimezone(UTC)
+
+
+def get_series_ingest_last_ts(
+    conn: sqlite3.Connection,
+    series_id: str,
+    source: str,
+) -> str | None:
+    row = conn.execute(
+        """
+        SELECT last_ts FROM series_ingest_state
+        WHERE series_id = ? AND source = ?
+        """,
+        (series_id, source),
+    ).fetchone()
+    if row is None:
+        return None
+    return row["last_ts"]
+
+
+def set_series_ingest_last_ts(
+    conn: sqlite3.Connection,
+    series_id: str,
+    source: str,
+    last_ts: datetime,
+) -> None:
+    conn.execute(
+        """
+        INSERT INTO series_ingest_state (series_id, source, last_ts)
+        VALUES (?, ?, ?)
+        ON CONFLICT(series_id, source)
+        DO UPDATE SET last_ts = excluded.last_ts
+        """,
+        (series_id, source, _iso(last_ts)),
+    )
+    conn.commit()
+
+
+def upsert_series_row(conn: sqlite3.Connection, series_id: str, body_json: str) -> None:
+    conn.execute(
+        """
+        INSERT INTO series_registry (id, body_json, updated_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+            body_json = excluded.body_json,
+            updated_at = excluded.updated_at
+        """,
+        (series_id, body_json, _utcnow()),
+    )
+    conn.commit()

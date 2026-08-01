@@ -33,12 +33,17 @@ def _config(tmp_path: Path) -> EngineConfig:
         db_path=tmp_path / "data" / "engine.db",
         instruments_path=FIXTURES / "instruments.yaml",
         strategies_dir=FIXTURES / "strategies",
+        series_path=FIXTURES / "series.yaml",
         rate_limit_rpm=1000,
     )
 
 
 def _load_registry(config: EngineConfig):
-    result = load_and_validate(config.instruments_path, config.strategies_dir)
+    result = load_and_validate(
+        config.instruments_path,
+        config.strategies_dir,
+        FIXTURES / "series.yaml",
+    )
     assert result.ok, result.errors
     return result.registry
 

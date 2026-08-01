@@ -23,6 +23,8 @@ def _config(tmp_path: Path) -> EngineConfig:
         db_path=tmp_path / "data" / "engine.db",
         instruments_path=FIXTURES / "instruments.yaml",
         strategies_dir=FIXTURES / "strategies",
+        series_path=FIXTURES / "series.yaml",
+        series_dir=tmp_path / "data" / "series",
         rate_limit_rpm=1000,
         calendars=base.calendars,
         daily_grace_hours=base.daily_grace_hours,

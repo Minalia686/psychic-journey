@@ -13,6 +13,8 @@ _EXPECTED_TABLES = {
     "alerts",
     "reviews",
     "ledger",
+    "series_registry",
+    "series_ingest_state",
 }
 
 
@@ -35,6 +37,7 @@ def test_migrations_are_idempotent(tmp_path: Path):
     try:
         first = dbmod.apply_migrations(conn)
         assert "0001_init.sql" in first
+        assert "0002_series.sql" in dbmod.applied_migrations(conn)
         # Applying again is a no-op.
         second = dbmod.apply_migrations(conn)
         assert second == []

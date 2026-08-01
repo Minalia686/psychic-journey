@@ -6,8 +6,9 @@ from datetime import datetime
 
 import pandas as pd
 
-from engine.models import Instrument, Resolution
+from engine.models import Instrument, Resolution, SeriesSpec
 from engine.processing import indicators as ind
+from engine.store import series as seriesmod
 
 
 class EvaluationContext:
@@ -18,15 +19,45 @@ class EvaluationContext:
         instruments: dict[str, Instrument],
         bars: dict[str, pd.DataFrame],
         *,
+        series: dict[str, pd.DataFrame] | None = None,
+        series_specs: dict[str, SeriesSpec] | None = None,
         resolution: Resolution = Resolution.D1,
     ) -> None:
         self.instruments = instruments
         self._bars = bars
+        self._series = series or {}
+        self.series_specs = series_specs or {}
         self.resolution = resolution
 
     @property
     def bars(self) -> dict[str, pd.DataFrame]:
         return self._bars
+
+    @property
+    def series_data(self) -> dict[str, pd.DataFrame]:
+        return self._series
+
+    def series_frame(self, series_id: str) -> pd.DataFrame:
+        df = self._series.get(series_id)
+        if df is None or df.empty:
+            return pd.DataFrame(columns=["ts", "value", "source"])
+        return df.sort_values("ts").reset_index(drop=True)
+
+    def series_value(self, series_id: str) -> float:
+        df = self.series_frame(series_id)
+        if df.empty:
+            return float("nan")
+        return float(df["value"].iloc[-1])
+
+    def series_pctile(self, series_id: str, window: int) -> float:
+        df = self.series_frame(series_id)
+        if df.empty:
+            return float("nan")
+        values = df["value"].tail(window)
+        if values.empty:
+            return float("nan")
+        current = float(values.iloc[-1])
+        return seriesmod.percentile_rank(values, current)
 
     def dataframe(self, instrument_id: str) -> pd.DataFrame:
         df = self._bars.get(instrument_id)
@@ -44,6 +75,18 @@ class EvaluationContext:
     def evaluation_bar_ts(self, instrument_ids: set[str]) -> datetime | None:
         timestamps = [self.latest_bar_ts(i) for i in instrument_ids]
         timestamps = [t for t in timestamps if t is not None]
+        if not timestamps:
+            return None
+        return max(timestamps)
+
+    def evaluation_series_ts(self, series_ids: set[str]) -> datetime | None:
+        timestamps: list[datetime] = []
+        for series_id in series_ids:
+            df = self.series_frame(series_id)
+            if df.empty:
+                continue
+            ts = pd.to_datetime(df["ts"].iloc[-1], utc=True).to_pydatetime()
+            timestamps.append(ts)
         if not timestamps:
             return None
         return max(timestamps)

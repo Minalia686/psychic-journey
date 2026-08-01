@@ -22,13 +22,14 @@ import yaml
 from pydantic import ValidationError
 
 from engine.conditions.dsl import DSLValidationError, validate_expression
-from engine.models import Instrument, StrategyManifest
+from engine.models import Instrument, SeriesSpec, StrategyManifest
 
 
 @dataclass
 class Registry:
     instruments: dict[str, Instrument] = field(default_factory=dict)
     strategies: dict[str, StrategyManifest] = field(default_factory=dict)
+    series: dict[str, SeriesSpec] = field(default_factory=dict)
 
 
 @dataclass
@@ -94,6 +95,46 @@ def load_instruments(path: Path) -> tuple[dict[str, Instrument], list[str]]:
     return instruments, errors
 
 
+def load_series(path: Path) -> tuple[dict[str, SeriesSpec], list[str]]:
+    errors: list[str] = []
+    series: dict[str, SeriesSpec] = {}
+
+    if not path.exists():
+        return series, []
+
+    try:
+        data = _load_yaml(path)
+    except yaml.YAMLError as exc:
+        return series, [f"{path}: invalid YAML: {exc}"]
+
+    if isinstance(data, dict) and "series" in data:
+        raw_list = data["series"]
+    else:
+        raw_list = data
+
+    if raw_list is None:
+        raw_list = []
+    if not isinstance(raw_list, list):
+        return series, [f"{path}: expected a list of series"]
+
+    for idx, entry in enumerate(raw_list):
+        if not isinstance(entry, dict):
+            errors.append(f"{path}[{idx}]: series entry must be a mapping")
+            continue
+        try:
+            spec = SeriesSpec(**entry)
+        except ValidationError as exc:
+            ref = entry.get("id", f"index {idx}")
+            errors.append(f"{path}: series {ref}: {_format_validation_error(exc)}")
+            continue
+        if spec.id in series:
+            errors.append(f"{path}: duplicate series id {spec.id!r}")
+            continue
+        series[spec.id] = spec
+
+    return series, errors
+
+
 def load_strategies(directory: Path) -> tuple[dict[str, StrategyManifest], list[str]]:
     errors: list[str] = []
     strategies: dict[str, StrategyManifest] = {}
@@ -132,16 +173,32 @@ def _validate_cross_references(registry: Registry) -> list[str]:
                 errors.append(f"strategy {strategy.id!r} references unknown instrument {inst_id!r}")
         for cond in strategy.conditions:
             try:
-                validate_expression(cond.when, registry.instruments)
+                validate_expression(
+                    cond.when,
+                    registry.instruments,
+                    registry.series,
+                )
             except DSLValidationError as exc:
                 errors.append(f"strategy {strategy.id!r} condition {cond.id!r}: {exc}")
     return errors
 
 
-def load_and_validate(instruments_path: Path, strategies_dir: Path) -> ValidationResult:
+def load_and_validate(
+    instruments_path: Path,
+    strategies_dir: Path,
+    series_path: Path | None = None,
+) -> ValidationResult:
     """Load the full registry and return all validation errors (empty == valid)."""
     instruments, inst_errors = load_instruments(instruments_path)
     strategies, strat_errors = load_strategies(strategies_dir)
-    registry = Registry(instruments=instruments, strategies=strategies)
-    errors = [*inst_errors, *strat_errors, *_validate_cross_references(registry)]
+    series, series_errors = ({}, [])
+    if series_path is not None:
+        series, series_errors = load_series(series_path)
+    registry = Registry(instruments=instruments, strategies=strategies, series=series)
+    errors = [
+        *inst_errors,
+        *strat_errors,
+        *series_errors,
+        *_validate_cross_references(registry),
+    ]
     return ValidationResult(registry=registry, errors=errors)

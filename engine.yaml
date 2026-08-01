@@ -8,6 +8,8 @@ paths:
   db_path: data/engine.db
   instruments: instruments.yaml
   strategies_dir: strategies
+  series: series.yaml
+  series_dir: data/series
 
 # Calendars are data, not code. Each id maps to a weekmask, a session close
 # time and a timezone. 24x5 / 24x7 are special cases with no session close.

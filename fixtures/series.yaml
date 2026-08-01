@@ -1,0 +1,10 @@
+# TEST-ONLY macro/positioning series registry (M8).
+series:
+  - id: COT_HG_NET
+    name: CFTC copper speculative net position
+    cadence: weekly
+    freshness_grace_days: 9
+    sources:
+      - source: cftc_cot
+        symbol: COPPER
+        priority: 0
