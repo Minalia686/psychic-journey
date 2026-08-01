@@ -64,3 +64,10 @@ schedules:
   catalyst_check: "daily 08:00 Europe/Budapest"
   hygiene: "weekly"
   digest: "Sunday 17:00"
+
+# Back-adjusted continuous futures (M7) — contract legs stored under contracts_dir.
+continuous:
+  HG_F:
+    contracts: [HGZ24, HGH25]
+    roll_rule: volume_switch
+    adjust_method: ratio

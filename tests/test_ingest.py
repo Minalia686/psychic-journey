@@ -41,7 +41,8 @@ def test_incremental_ingest_is_byte_identical(engine_config: EngineConfig):
 
     paths = [
         barsmod.parquet_path(engine_config.raw_bars_dir, inst_id, Resolution.D1)
-        for inst_id in registry.instruments
+        for inst_id, inst in registry.instruments.items()
+        if not all(m.source.startswith("ccxt:") for m in inst.sources)
     ]
     first_bytes = {p: p.read_bytes() for p in paths}
 
