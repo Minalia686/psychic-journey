@@ -1,7 +1,8 @@
-"""Typer CLI. M1 ships ``engine validate``; M2 adds ingest and backfill."""
+"""Typer CLI. M1 ships ``engine validate``; M2 adds ingest and backfill; M3 adds process."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
@@ -9,8 +10,9 @@ from typing import Annotated
 import typer
 import yaml
 
-from engine.config import EngineConfig, load_config
+from engine.config import load_config
 from engine.ingest import backfill_instrument, ingest_all, load_registry_for_ingest
+from engine.process import load_registry_for_process, process_all
 from engine.registry import load_and_validate, load_instruments
 
 app = typer.Typer(
@@ -93,15 +95,7 @@ def ingest(
     """Incrementally ingest bars for all instruments in the registry."""
     cfg = load_config(config)
     if instruments is not None:
-        cfg = EngineConfig(
-            data_dir=cfg.data_dir,
-            bars_dir=cfg.bars_dir,
-            db_path=cfg.db_path,
-            instruments_path=instruments,
-            strategies_dir=cfg.strategies_dir,
-            rate_limit_rpm=cfg.rate_limit_rpm,
-            overlap_bars=cfg.overlap_bars,
-        )
+        cfg = replace(cfg, instruments_path=instruments)
 
     registry = load_registry_for_ingest(cfg)
     fixture_root = fixtures
@@ -145,15 +139,7 @@ def backfill(
     """Full-history fetch for a single instrument from ``--start`` to now."""
     cfg = load_config(config)
     if instruments is not None:
-        cfg = EngineConfig(
-            data_dir=cfg.data_dir,
-            bars_dir=cfg.bars_dir,
-            db_path=cfg.db_path,
-            instruments_path=instruments,
-            strategies_dir=cfg.strategies_dir,
-            rate_limit_rpm=cfg.rate_limit_rpm,
-            overlap_bars=cfg.overlap_bars,
-        )
+        cfg = replace(cfg, instruments_path=instruments)
 
     inst_map, errors = load_instruments(cfg.instruments_path)
     if errors:
@@ -186,6 +172,51 @@ def backfill(
         f"{result.instrument_id}: {result.rows_fetched} fetched, "
         f"{result.rows_stored} new rows via {result.source}"
     )
+
+
+@app.command()
+def process(
+    config: Annotated[
+        Path,
+        typer.Option("--config", help="Path to engine.yaml runtime config."),
+    ] = _DEFAULT_CONFIG,
+    instruments: Annotated[
+        Path | None,
+        typer.Option("--instruments", help="Path to instruments.yaml (overrides engine.yaml)."),
+    ] = None,
+) -> None:
+    """Canonicalize raw bars (scale, tz, quality flags) for all instruments."""
+    cfg = load_config(config)
+    if instruments is not None:
+        cfg = replace(cfg, instruments_path=instruments)
+
+    registry = load_registry_for_process(cfg)
+    results = process_all(registry, cfg)
+
+    failures = [r for r in results if not r.ok]
+    for result in results:
+        flags = []
+        if result.stale:
+            flags.append("stale")
+        if result.gap_count:
+            flags.append(f"gaps={result.gap_count}")
+        if result.scale_suspect:
+            flags.append("SCALE_SUSPECT")
+        flag_txt = f" [{', '.join(flags)}]" if flags else ""
+        if result.ok:
+            typer.echo(
+                f"{result.instrument_id}: {result.rows_in} raw -> "
+                f"{result.rows_out} canonical rows{flag_txt}"
+            )
+        else:
+            typer.secho(
+                f"{result.instrument_id}: FAILED{flag_txt}",
+                fg=typer.colors.RED,
+                err=True,
+            )
+
+    if failures:
+        raise typer.Exit(code=1)
 
 
 def main() -> None:
