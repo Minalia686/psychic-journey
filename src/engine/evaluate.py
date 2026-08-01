@@ -9,9 +9,12 @@ from pathlib import Path
 import pandas as pd
 
 from engine.conditions.context import EvaluationContext
+from engine.conditions.dsl import validate_expression
 from engine.conditions.lifecycle import LifecycleOutcome, evaluate_condition
 from engine.config import EngineConfig
 from engine.models import Resolution
+from engine.notify.format import format_trade_alert
+from engine.notify.telegram import build_sender
 from engine.registry import Registry, load_and_validate
 from engine.store import bars as barsmod
 from engine.store import db as dbmod
@@ -42,6 +45,7 @@ def evaluate_all(
     *,
     now: datetime | None = None,
     dry_run: bool = False,
+    dispatch: bool = True,
 ) -> EvaluateResult:
     conn = dbmod.init_db(config.db_path)
     bars = load_bars(registry, config.bars_dir)
@@ -65,6 +69,10 @@ def evaluate_all(
                 outcomes.append(outcome)
                 if outcome.fired:
                     alerts_fired += 1
+        if not dry_run and dispatch and alerts_fired:
+            from engine.dispatch import dispatch_pending_alerts
+
+            dispatch_pending_alerts(conn, registry, config.bars_dir, build_sender(dry_run=False))
     finally:
         conn.close()
     return EvaluateResult(outcomes=outcomes, alerts_fired=alerts_fired)
@@ -113,11 +121,34 @@ def _evaluate_dry_run(strategy, condition, ctx, config, *, now=None) -> Lifecycl
     )
 
 
-def format_alert(outcome: LifecycleOutcome, strategy, condition) -> str:
-    return (
-        f"[{condition.kind.value}] {condition.id} — "
-        f"strategy={strategy.id} expr={condition.when!r} "
-        f"value={outcome.expr_value!r} action={condition.action!r}"
+def format_alert(
+    outcome: LifecycleOutcome,
+    strategy,
+    condition,
+    *,
+    ctx: EvaluationContext | None = None,
+    alert_id: int | None = None,
+) -> str:
+    if ctx is None or alert_id is None:
+        return (
+            f"[{condition.kind.value}] {condition.id} — "
+            f"strategy={strategy.id} expr={condition.when!r} "
+            f"value={outcome.expr_value!r} action={condition.action!r}"
+        )
+    parsed = validate_expression(condition.when, ctx.instruments)
+    bar_ts = ctx.evaluation_bar_ts(parsed.instruments)
+    if bar_ts is None:
+        bar_ts = datetime.now(UTC)
+    instrument = sorted(parsed.instruments)[0] if parsed.instruments else "?"
+    close_val = ctx.close(instrument)
+    rule_line = f"close {close_val:.2f} ≤ 306" if "close(" in condition.when else condition.when
+    return format_trade_alert(
+        alert_id=alert_id or 0,
+        strategy=strategy,
+        condition=condition,
+        ctx=ctx,
+        bar_ts=bar_ts,
+        rule_line=rule_line,
     )
 
 

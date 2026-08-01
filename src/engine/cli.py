@@ -11,10 +11,13 @@ import typer
 import yaml
 
 from engine.config import load_config
-from engine.evaluate import evaluate_all, format_alert, load_registry_for_evaluate
+from engine.evaluate import evaluate_all, load_registry_for_evaluate
 from engine.ingest import backfill_instrument, ingest_all, load_registry_for_ingest
 from engine.process import load_registry_for_process, process_all
 from engine.registry import load_and_validate, load_instruments
+from engine.scheduler import run_foreground
+from engine.simulate import parse_price_spec, simulate_strategy
+from engine.status import build_status_report
 
 app = typer.Typer(
     add_completion=False,
@@ -247,23 +250,104 @@ def evaluate_cmd(
         cfg = replace(cfg, strategies_dir=strategies)
 
     registry = load_registry_for_evaluate(cfg)
-    result = evaluate_all(registry, cfg, dry_run=dry_run)
+    result = evaluate_all(registry, cfg, dry_run=dry_run, dispatch=not dry_run)
 
     for outcome in result.outcomes:
-        if outcome.fired or dry_run:
+        if outcome.fired:
             strategy = registry.strategies[outcome.strategy_id]
             condition = next(c for c in strategy.conditions if c.id == outcome.condition_id)
-            line = format_alert(outcome, strategy, condition)
-            if outcome.fired:
-                typer.secho(line, fg=typer.colors.GREEN)
-            elif dry_run:
-                typer.echo(line)
-        elif outcome.skip_reason:
+            typer.secho(
+                f"FIRED {strategy.id}/{condition.id} (alert {outcome.alert_id})",
+                fg=typer.colors.GREEN,
+            )
+        elif outcome.skip_reason and dry_run:
             typer.echo(
                 f"{outcome.strategy_id}/{outcome.condition_id}: skipped ({outcome.skip_reason})"
             )
 
     typer.echo(f"Done: {result.alerts_fired} alert(s) fired.")
+
+
+@app.command()
+def status(
+    config: Annotated[
+        Path,
+        typer.Option("--config", help="Path to engine.yaml runtime config."),
+    ] = _DEFAULT_CONFIG,
+    instruments: Annotated[
+        Path | None,
+        typer.Option("--instruments", help="Path to instruments.yaml (overrides engine.yaml)."),
+    ] = None,
+    strategies: Annotated[
+        Path | None,
+        typer.Option("--strategies", help="Path to strategies/ directory (overrides engine.yaml)."),
+    ] = None,
+) -> None:
+    """Show a compact table of strategy state, nearest trigger and freshness."""
+    cfg = load_config(config)
+    if instruments is not None:
+        cfg = replace(cfg, instruments_path=instruments)
+    if strategies is not None:
+        cfg = replace(cfg, strategies_dir=strategies)
+    typer.echo(build_status_report(cfg))
+
+
+@app.command()
+def simulate(
+    strategy: Annotated[str, typer.Option("--strategy", help="Strategy id to simulate.")],
+    price: Annotated[
+        str,
+        typer.Option("--price", help='Injected prices, e.g. "SAF_PA=305".'),
+    ],
+    config: Annotated[
+        Path,
+        typer.Option("--config", help="Path to engine.yaml runtime config."),
+    ] = _DEFAULT_CONFIG,
+    instruments: Annotated[
+        Path | None,
+        typer.Option("--instruments", help="Path to instruments.yaml (overrides engine.yaml)."),
+    ] = None,
+    strategies: Annotated[
+        Path | None,
+        typer.Option("--strategies", help="Path to strategies/ directory (overrides engine.yaml)."),
+    ] = None,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help="Print formatted alerts without Telegram delivery."),
+    ] = True,
+) -> None:
+    """Inject a synthetic price and test alert formatting end-to-end."""
+    cfg = load_config(config)
+    if instruments is not None:
+        cfg = replace(cfg, instruments_path=instruments)
+    if strategies is not None:
+        cfg = replace(cfg, strategies_dir=strategies)
+
+    try:
+        prices = parse_price_spec(price)
+        result = simulate_strategy(strategy, prices, cfg, dry_run=dry_run)
+    except (ValueError, KeyError) as exc:
+        typer.secho(str(exc), fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1) from None
+
+    if not result.messages:
+        typer.echo("No conditions triggered.")
+        raise typer.Exit(code=0)
+
+    typer.echo(f"Triggered: {', '.join(result.triggered)}")
+
+
+@app.command()
+def run(
+    config: Annotated[
+        Path,
+        typer.Option("--config", help="Path to engine.yaml runtime config."),
+    ] = _DEFAULT_CONFIG,
+) -> None:
+    """Start the foreground scheduler (hourly pipeline)."""
+    cfg = load_config(config)
+    typer.echo("Starting scheduler (hourly pipeline). Ctrl+C to stop.")
+    run_foreground(cfg)
 
 
 def main() -> None:

@@ -201,3 +201,19 @@ def _iso(value: datetime | None) -> str | None:
     else:
         value = value.astimezone(UTC)
     return value.isoformat()
+
+
+def get_alert(conn: sqlite3.Connection, alert_id: int) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM alerts WHERE id = ?", (alert_id,)).fetchone()
+
+
+def list_undelivered_alert_ids(conn: sqlite3.Connection) -> list[int]:
+    rows = conn.execute(
+        "SELECT id FROM alerts WHERE delivered = 0 ORDER BY id"
+    ).fetchall()
+    return [int(r["id"]) for r in rows]
+
+
+def mark_alert_delivered(conn: sqlite3.Connection, alert_id: int) -> None:
+    conn.execute("UPDATE alerts SET delivered = 1 WHERE id = ?", (alert_id,))
+    conn.commit()
