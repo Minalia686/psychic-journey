@@ -15,7 +15,12 @@ from engine.evaluate import evaluate_all, load_registry_for_evaluate
 from engine.ingest import backfill_instrument, ingest_all, load_registry_for_ingest
 from engine.process import load_registry_for_process, process_all
 from engine.registry import load_and_validate, load_instruments
-from engine.scheduler import run_foreground
+from engine.scheduler import (
+    run_catalyst_check_once,
+    run_digest_once,
+    run_foreground,
+    run_hygiene_once,
+)
 from engine.simulate import parse_price_spec, simulate_strategy
 from engine.status import build_status_report
 
@@ -348,6 +353,64 @@ def run(
     cfg = load_config(config)
     typer.echo("Starting scheduler (hourly pipeline). Ctrl+C to stop.")
     run_foreground(cfg)
+
+
+@app.command("catalyst-check")
+def catalyst_check_cmd(
+    config: Annotated[
+        Path,
+        typer.Option("--config", help="Path to engine.yaml runtime config."),
+    ] = _DEFAULT_CONFIG,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help="Print catalyst messages without sending."),
+    ] = False,
+) -> None:
+    """Run the daily catalyst check once (T-3 warn, T+1 review prompt)."""
+    cfg = load_config(config)
+    result = run_catalyst_check_once(cfg, dry_run=dry_run)
+    typer.echo(
+        f"Done: {result.warnings_sent} warning(s), {result.review_prompts_sent} review prompt(s)."
+    )
+
+
+@app.command()
+def hygiene(
+    config: Annotated[
+        Path,
+        typer.Option("--config", help="Path to engine.yaml runtime config."),
+    ] = _DEFAULT_CONFIG,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help="Print hygiene nudges without sending."),
+    ] = False,
+) -> None:
+    """Run weekly hygiene nudges once."""
+    cfg = load_config(config)
+    result = run_hygiene_once(cfg, dry_run=dry_run)
+    typer.echo(f"Done: {result.nudges_sent} nudge(s) sent.")
+
+
+@app.command()
+def digest(
+    config: Annotated[
+        Path,
+        typer.Option("--config", help="Path to engine.yaml runtime config."),
+    ] = _DEFAULT_CONFIG,
+    send: Annotated[
+        bool,
+        typer.Option("--send", help="Send digest via Telegram (default: print only)."),
+    ] = False,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help="With --send, print instead of Telegram."),
+    ] = False,
+) -> None:
+    """Build (and optionally send) the weekly strategy digest."""
+    cfg = load_config(config)
+    text = run_digest_once(cfg, send=send, dry_run=dry_run)
+    if not send:
+        typer.echo(text)
 
 
 def main() -> None:

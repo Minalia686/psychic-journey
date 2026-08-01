@@ -13,7 +13,11 @@ from engine.conditions.context import EvaluationContext
 from engine.env import load_dotenv
 from engine.ledger import append as ledger_append
 from engine.models import StrategyManifest
-from engine.notify.format import format_data_stale_alert, format_trade_alert
+from engine.notify.format import (
+    format_data_stale_alert,
+    format_review_kill_alert,
+    format_trade_alert,
+)
 from engine.store import db as dbmod
 
 
@@ -92,6 +96,10 @@ def format_alert_for_delivery(
     strategy = registry_strategies.get(row["strategy_id"])
     if strategy is None:
         return None
+    if payload.get("source") == "review":
+        return format_review_kill_for_delivery(
+            conn, alert_id, registry_strategies=registry_strategies
+        )
     condition = next((c for c in strategy.conditions if c.id == row["condition_id"]), None)
     if condition is None:
         return None
@@ -144,3 +152,60 @@ def handle_override(
         body={"alert_id": alert_id, "reason": reason.strip()},
     )
     return f"override recorded for alert {alert_id}"
+
+
+def handle_review(
+    conn: sqlite3.Connection,
+    strategy: StrategyManifest,
+    verdicts: dict[str, str],
+    *,
+    actor: str = "user",
+    now: datetime | None = None,
+) -> str:
+    """Record a premise walk and apply the review-KILL rule."""
+    from engine.reviews import submit_review_walk
+
+    try:
+        result = submit_review_walk(
+            conn,
+            strategy,
+            verdicts,
+            actor=actor,
+            now=now,
+        )
+    except ValueError as exc:
+        return str(exc)
+
+    if result.kill_triggered:
+        kill = next((c for c in strategy.conditions if c.kind.value == "KILL"), None)
+        action = kill.action if kill is not None else "KILL — review verdicts breached"
+        kill_text = format_review_kill_alert(
+            alert_id=result.alert_id or 0,
+            strategy_id=strategy.id,
+            action=action,
+        )
+        return (
+            f"review recorded for {strategy.id}; KILL triggered (alert {result.alert_id})\n"
+            f"{kill_text}"
+        )
+    return f"review recorded for {strategy.id}; thesis intact"
+
+
+def format_review_kill_for_delivery(
+    conn: sqlite3.Connection,
+    alert_id: int,
+    *,
+    registry_strategies: dict[str, StrategyManifest],
+) -> str | None:
+    row = dbmod.get_alert(conn, alert_id)
+    if row is None:
+        return None
+    payload = json.loads(row["payload_json"])
+    if payload.get("source") != "review":
+        return None
+    action = payload.get("action", "KILL — review verdicts breached")
+    return format_review_kill_alert(
+        alert_id=alert_id,
+        strategy_id=row["strategy_id"],
+        action=action,
+    )
