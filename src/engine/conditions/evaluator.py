@@ -24,7 +24,7 @@ def evaluate_expression(
     instruments: dict[str, Instrument] | None = None,
 ) -> bool | float:
     """Evaluate a DSL expression and return its value (bool for conditions)."""
-    validate_expression(expr, instruments or ctx.instruments)
+    validate_expression(expr, instruments or ctx.instruments, ctx.series_specs or None)
     tree = ast.parse(expr, mode="eval")
     value = _eval_node(tree.body, ctx)
     if isinstance(value, bool):
@@ -146,4 +146,8 @@ def _dispatch(ctx: EvaluationContext, name: str, args: list) -> float | bool:
         return ctx.cross_below(str(args[0]), float(args[1]))
     if name == "cross_above":
         return ctx.cross_above(str(args[0]), float(args[1]))
+    if name == "series":
+        return ctx.series_value(str(args[0]))
+    if name == "series_pctile":
+        return ctx.series_pctile(str(args[0]), int(args[1]))
     raise DSLValidationError(f"unknown function {name!r}")

@@ -16,6 +16,7 @@ from engine.notify.format import format_trade_alert
 from engine.notify.telegram import MessageSender, build_sender
 from engine.process import process_all
 from engine.registry import Registry
+from engine.series_ingest import ingest_all_series
 from engine.store import db as dbmod
 
 
@@ -42,6 +43,8 @@ def run_pipeline(
     reg = registry or load_registry_for_evaluate(config)
     ingest_results = ingest_all(reg, config, fixture_root=fixture_root)
     ingest_ok = sum(1 for r in ingest_results if r.ok)
+    series_results = ingest_all_series(reg, config, fixture_root=fixture_root)
+    ingest_ok += sum(1 for r in series_results if r.ok)
 
     process_results = process_all(reg, config, now=ref)
     process_ok = sum(1 for r in process_results if r.ok)

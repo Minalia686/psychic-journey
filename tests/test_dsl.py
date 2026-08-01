@@ -71,7 +71,7 @@ def test_wrong_arity_is_rejected():
         validate_expression("sma('SAF_PA')", _registry())
 
 
-@pytest.mark.parametrize("name", ["series", "series_pctile", "event_field"])
+@pytest.mark.parametrize("name", ["event_field"])
 def test_reserved_functions_are_rejected(name):
     with pytest.raises(DSLValidationError) as exc:
         validate_expression(f"{name}('SAF_PA') > 1", _registry())

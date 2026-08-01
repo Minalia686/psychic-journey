@@ -10,7 +10,7 @@ INSTRUMENTS = FIXTURES / "instruments.yaml"
 
 
 def test_valid_fixtures_pass():
-    result = load_and_validate(INSTRUMENTS, FIXTURES / "strategies")
+    result = load_and_validate(INSTRUMENTS, FIXTURES / "strategies", FIXTURES / "series.yaml")
     assert result.ok, result.errors
     assert set(result.registry.instruments) == {"SAF_PA", "RR_L", "HG_F", "EURUSD", "BTC_USDT"}
     assert "test-only" in result.registry.strategies

@@ -38,6 +38,8 @@ class EngineConfig:
     intraday_grace_multiple: float = 2.0
     contracts_dir: Path | None = None
     continuous: dict[str, ContinuousConfig] = field(default_factory=dict)
+    series_dir: Path | None = None
+    series_path: Path | None = None
 
 
 def _parse_calendar(raw: dict) -> CalendarConfig:
@@ -83,6 +85,8 @@ def load_config(config_path: Path | None = None) -> EngineConfig:
         intraday_grace_multiple=float(freshness.get("intraday_grace_multiple", 2)),
         contracts_dir=Path(paths.get("contracts_dir", data_dir / "raw_bars" / "contracts")),
         continuous=continuous,
+        series_dir=Path(paths.get("series_dir", data_dir / "series")),
+        series_path=Path(paths.get("series", "series.yaml")),
     )
 
 

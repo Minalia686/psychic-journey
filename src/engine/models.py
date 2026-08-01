@@ -163,3 +163,30 @@ class StrategyManifest(_Base):
                     f"at least one KILL condition (only 'research' strategies may omit it)"
                 )
         return self
+
+
+class SeriesCadence(str, Enum):
+    DAILY = "daily"
+    WEEKLY = "weekly"
+    MONTHLY = "monthly"
+
+
+class SeriesSourceMapping(_Base):
+    source: str  # "fred" | "eia" | "cftc_cot"
+    symbol: str
+    priority: int = 0
+
+
+class SeriesSpec(_Base):
+    id: str
+    name: str
+    cadence: SeriesCadence = SeriesCadence.WEEKLY
+    freshness_grace_days: int = 9
+    sources: list[SeriesSourceMapping]
+
+    @field_validator("sources")
+    @classmethod
+    def _at_least_one_source(cls, v: list[SeriesSourceMapping]) -> list[SeriesSourceMapping]:
+        if not v:
+            raise ValueError("series must declare at least one source mapping")
+        return v

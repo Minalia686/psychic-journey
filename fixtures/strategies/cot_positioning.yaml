@@ -1,0 +1,19 @@
+# TEST-ONLY strategy driven by COT positioning series (M8).
+id: cot-positioning-test
+state: watching
+thesis: TEST-ONLY fixture for series_pctile end-to-end wiring.
+instruments:
+  - HG_F
+premises:
+  - id: cot_stretch
+    claim: Speculative HG positioning is historically stretched.
+    observable: COT_HG_NET 12-week percentile
+conditions:
+  - id: cot_extreme_review
+    kind: REVIEW
+    when: "series_pctile('COT_HG_NET', 12) > 0.9"
+    action: Review copper positioning — COT stretch
+  - id: cot_kill
+    kind: KILL
+    when: "series('COT_HG_NET') < 0"
+    action: Exit — positioning flipped net short

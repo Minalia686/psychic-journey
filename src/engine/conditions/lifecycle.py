@@ -10,7 +10,12 @@ from enum import Enum
 from engine.conditions.context import EvaluationContext
 from engine.conditions.dsl import validate_expression
 from engine.conditions.evaluator import evaluate_expression
-from engine.conditions.freshness import record_data_stale_alert, stale_instruments
+from engine.conditions.freshness import (
+    record_data_stale_alert,
+    record_series_stale_alert,
+    stale_instruments,
+    stale_series,
+)
 from engine.config import EngineConfig
 from engine.durations import parse_duration
 from engine.ledger import append as ledger_append
@@ -55,7 +60,11 @@ def evaluate_condition(
 ) -> LifecycleOutcome:
     """Evaluate one condition through the lifecycle state machine."""
     ref = _as_utc(now or datetime.now(UTC))
-    parsed = validate_expression(condition.when, ctx.instruments)
+    parsed = validate_expression(
+        condition.when,
+        ctx.instruments,
+        ctx.series_specs or None,
+    )
     state = _load_state(conn, strategy.id, condition.id)
 
     state = _advance_cooldown(state, condition, ref)
@@ -79,6 +88,19 @@ def evaluate_condition(
             strategy.id, condition.id, fired=False, skipped=True, skip_reason="stale"
         )
 
+    stale_s = stale_series(
+        parsed.series_ids,
+        ctx.series_data,
+        ctx.series_specs,
+        now=ref,
+    )
+    if stale_s:
+        for series_id in stale_s:
+            record_series_stale_alert(conn, series_id, now=ref)
+        return LifecycleOutcome(
+            strategy.id, condition.id, fired=False, skipped=True, skip_reason="stale"
+        )
+
     if state.status == ConditionStatus.COOLDOWN:
         return LifecycleOutcome(
             strategy.id,
@@ -89,6 +111,8 @@ def evaluate_condition(
         )
 
     bar_ts = ctx.evaluation_bar_ts(parsed.instruments)
+    if bar_ts is None and parsed.series_ids:
+        bar_ts = ctx.evaluation_series_ts(parsed.series_ids)
     if bar_ts is None:
         return LifecycleOutcome(
             strategy.id, condition.id, fired=False, skipped=True, skip_reason="no_bars"

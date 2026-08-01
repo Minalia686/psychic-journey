@@ -16,6 +16,7 @@ from engine.models import Resolution
 from engine.notify.format import format_trade_alert
 from engine.notify.telegram import build_sender
 from engine.registry import Registry, load_and_validate
+from engine.series_ingest import load_series_data
 from engine.store import bars as barsmod
 from engine.store import db as dbmod
 
@@ -65,6 +66,7 @@ def evaluate_all(
         for condition in strategy.conditions
     }
     bars_by_resolution = load_bars_by_resolution(registry, config.bars_dir, resolutions)
+    series_data = load_series_data(registry, config.series_dir)
     outcomes: list[LifecycleOutcome] = []
     alerts_fired = 0
     try:
@@ -74,6 +76,8 @@ def evaluate_all(
                 ctx = EvaluationContext(
                     registry.instruments,
                     bars,
+                    series=series_data,
+                    series_specs=registry.series,
                     resolution=condition.resolution,
                 )
                 if dry_run:
@@ -102,10 +106,14 @@ def evaluate_all(
 def _evaluate_dry_run(strategy, condition, ctx, config, *, now=None) -> LifecycleOutcome:
     from engine.conditions.dsl import validate_expression
     from engine.conditions.evaluator import evaluate_expression
-    from engine.conditions.freshness import stale_instruments
+    from engine.conditions.freshness import stale_instruments, stale_series
 
     ref = now or datetime.now(UTC)
-    parsed = validate_expression(condition.when, ctx.instruments)
+    parsed = validate_expression(
+        condition.when,
+        ctx.instruments,
+        ctx.series_specs or None,
+    )
     stale = stale_instruments(
         parsed.instruments,
         ctx.bars,
@@ -122,7 +130,23 @@ def _evaluate_dry_run(strategy, condition, ctx, config, *, now=None) -> Lifecycl
             skipped=True,
             skip_reason="stale",
         )
+    stale_s = stale_series(
+        parsed.series_ids,
+        ctx.series_data,
+        ctx.series_specs,
+        now=ref,
+    )
+    if stale_s:
+        return LifecycleOutcome(
+            strategy.id,
+            condition.id,
+            fired=False,
+            skipped=True,
+            skip_reason="stale",
+        )
     bar_ts = ctx.evaluation_bar_ts(parsed.instruments)
+    if bar_ts is None and parsed.series_ids:
+        bar_ts = ctx.evaluation_series_ts(parsed.series_ids)
     if bar_ts is None:
         return LifecycleOutcome(
             strategy.id,
@@ -174,7 +198,11 @@ def format_alert(
 
 
 def load_registry_for_evaluate(config: EngineConfig) -> Registry:
-    result = load_and_validate(config.instruments_path, config.strategies_dir)
+    result = load_and_validate(
+        config.instruments_path,
+        config.strategies_dir,
+        config.series_path,
+    )
     if not result.ok:
         joined = "; ".join(result.errors)
         raise ValueError(f"cannot evaluate with invalid registry: {joined}")
