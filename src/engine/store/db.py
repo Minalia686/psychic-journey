@@ -83,3 +83,62 @@ def init_db(db_path: str | Path) -> sqlite3.Connection:
     conn = connect(db_path)
     apply_migrations(conn)
     return conn
+
+
+def get_ingest_last_ts(
+    conn: sqlite3.Connection,
+    instrument_id: str,
+    resolution: str,
+    source: str,
+) -> str | None:
+    row = conn.execute(
+        """
+        SELECT last_ts FROM ingest_state
+        WHERE instrument_id = ? AND resolution = ? AND source = ?
+        """,
+        (instrument_id, resolution, source),
+    ).fetchone()
+    if row is None:
+        return None
+    return row["last_ts"]
+
+
+def set_ingest_last_ts(
+    conn: sqlite3.Connection,
+    instrument_id: str,
+    resolution: str,
+    source: str,
+    last_ts: datetime,
+) -> None:
+    if last_ts.tzinfo is None:
+        last_ts = last_ts.replace(tzinfo=UTC)
+    else:
+        last_ts = last_ts.astimezone(UTC)
+    conn.execute(
+        """
+        INSERT INTO ingest_state (instrument_id, resolution, source, last_ts)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(instrument_id, resolution, source)
+        DO UPDATE SET last_ts = excluded.last_ts
+        """,
+        (instrument_id, resolution, source, last_ts.isoformat()),
+    )
+    conn.commit()
+
+
+def upsert_instrument_row(
+    conn: sqlite3.Connection,
+    instrument_id: str,
+    body_json: str,
+) -> None:
+    conn.execute(
+        """
+        INSERT INTO instruments (id, body_json, updated_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+            body_json = excluded.body_json,
+            updated_at = excluded.updated_at
+        """,
+        (instrument_id, body_json, _utcnow()),
+    )
+    conn.commit()

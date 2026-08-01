@@ -1,14 +1,17 @@
-"""Typer CLI. M1 ships ``engine validate``; further commands land in later milestones."""
+"""Typer CLI. M1 ships ``engine validate``; M2 adds ingest and backfill."""
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
 
 import typer
 import yaml
 
-from engine.registry import load_and_validate
+from engine.config import EngineConfig, load_config
+from engine.ingest import backfill_instrument, ingest_all, load_registry_for_ingest
+from engine.registry import load_and_validate, load_instruments
 
 app = typer.Typer(
     add_completion=False,
@@ -70,6 +73,119 @@ def validate(
     for error in result.errors:
         typer.secho(f"  - {error}", fg=typer.colors.RED, err=True)
     raise typer.Exit(code=1)
+
+
+@app.command()
+def ingest(
+    config: Annotated[
+        Path,
+        typer.Option("--config", help="Path to engine.yaml runtime config."),
+    ] = _DEFAULT_CONFIG,
+    instruments: Annotated[
+        Path | None,
+        typer.Option("--instruments", help="Path to instruments.yaml (overrides engine.yaml)."),
+    ] = None,
+    fixtures: Annotated[
+        Path | None,
+        typer.Option("--fixtures", help="Offline fixture root (fixtures/bars parent)."),
+    ] = None,
+) -> None:
+    """Incrementally ingest bars for all instruments in the registry."""
+    cfg = load_config(config)
+    if instruments is not None:
+        cfg = EngineConfig(
+            data_dir=cfg.data_dir,
+            bars_dir=cfg.bars_dir,
+            db_path=cfg.db_path,
+            instruments_path=instruments,
+            strategies_dir=cfg.strategies_dir,
+            rate_limit_rpm=cfg.rate_limit_rpm,
+            overlap_bars=cfg.overlap_bars,
+        )
+
+    registry = load_registry_for_ingest(cfg)
+    fixture_root = fixtures
+    results = ingest_all(registry, cfg, fixture_root=fixture_root)
+
+    failures = [r for r in results if not r.ok]
+    for result in results:
+        if result.ok:
+            typer.echo(
+                f"{result.instrument_id}: {result.rows_fetched} fetched, "
+                f"{result.rows_stored} new rows via {result.source}"
+            )
+        else:
+            typer.secho(
+                f"{result.instrument_id}: FAILED ({result.error})",
+                fg=typer.colors.RED,
+                err=True,
+            )
+
+    if failures:
+        raise typer.Exit(code=1)
+
+
+@app.command()
+def backfill(
+    instrument: Annotated[str, typer.Option("--instrument", help="Canonical instrument id.")],
+    start: Annotated[str, typer.Option("--start", help="Backfill start date (YYYY-MM-DD).")],
+    config: Annotated[
+        Path,
+        typer.Option("--config", help="Path to engine.yaml runtime config."),
+    ] = _DEFAULT_CONFIG,
+    instruments: Annotated[
+        Path | None,
+        typer.Option("--instruments", help="Path to instruments.yaml (overrides engine.yaml)."),
+    ] = None,
+    fixtures: Annotated[
+        Path | None,
+        typer.Option("--fixtures", help="Offline fixture root (fixtures/bars parent)."),
+    ] = None,
+) -> None:
+    """Full-history fetch for a single instrument from ``--start`` to now."""
+    cfg = load_config(config)
+    if instruments is not None:
+        cfg = EngineConfig(
+            data_dir=cfg.data_dir,
+            bars_dir=cfg.bars_dir,
+            db_path=cfg.db_path,
+            instruments_path=instruments,
+            strategies_dir=cfg.strategies_dir,
+            rate_limit_rpm=cfg.rate_limit_rpm,
+            overlap_bars=cfg.overlap_bars,
+        )
+
+    inst_map, errors = load_instruments(cfg.instruments_path)
+    if errors:
+        typer.secho("Invalid instruments registry:", fg=typer.colors.RED, err=True)
+        for error in errors:
+            typer.secho(f"  - {error}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1)
+
+    if instrument not in inst_map:
+        typer.secho(f"Unknown instrument id: {instrument!r}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1)
+
+    try:
+        start_dt = datetime.strptime(start, "%Y-%m-%d").replace(tzinfo=UTC)
+    except ValueError:
+        typer.secho("--start must be YYYY-MM-DD", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1) from None
+
+    result = backfill_instrument(
+        inst_map[instrument],
+        cfg,
+        start=start_dt,
+        fixture_root=fixtures,
+    )
+    if not result.ok:
+        typer.secho(f"Backfill failed: {result.error}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1)
+
+    typer.echo(
+        f"{result.instrument_id}: {result.rows_fetched} fetched, "
+        f"{result.rows_stored} new rows via {result.source}"
+    )
 
 
 def main() -> None:
