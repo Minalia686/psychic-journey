@@ -43,3 +43,13 @@ instruments:
       - source: yfinance
         symbol: EURUSD=X
         priority: 0
+
+  - id: BTC_USDT
+    name: Bitcoin / Tether
+    asset_class: crypto
+    currency: USD
+    calendar: 24x7
+    sources:
+      - source: ccxt:binance
+        symbol: BTC/USDT
+        priority: 0

@@ -1,0 +1,23 @@
+# TEST-ONLY hourly crypto strategy for M7 end-to-end wiring.
+id: hourly-crypto-test
+state: watching
+thesis: TEST-ONLY fixture for hourly ccxt resolution end-to-end.
+instruments:
+  - BTC_USDT
+premises:
+  - id: btc_support
+    claim: BTC holds above intraday support.
+    observable: BTC_USDT 1h close
+conditions:
+  - id: btc_entry
+    kind: BUY
+    when: "close('BTC_USDT') < 43000"
+    action: BUY test tranche
+    resolution: 1h
+    freshness: 12h
+  - id: btc_kill
+    kind: KILL
+    when: "close('BTC_USDT') < 30000"
+    action: Exit BTC test position
+    resolution: 1h
+    freshness: 12h

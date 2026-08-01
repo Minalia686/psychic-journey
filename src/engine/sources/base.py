@@ -128,6 +128,15 @@ def get_source(
     rate_limit_rpm: int = 30,
 ) -> DataSource:
     """Instantiate a registered source adapter by name."""
+    if name.startswith("ccxt:"):
+        from engine.sources.ccxt_source import CcxtSource
+
+        exchange_id = name.split(":", 1)[1]
+        return CcxtSource(
+            exchange_id,
+            fixture_root=fixture_root,
+            rate_limit_rpm=rate_limit_rpm,
+        )
     try:
         cls = _SOURCE_REGISTRY[name]
     except KeyError as exc:

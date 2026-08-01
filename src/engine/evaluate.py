@@ -39,6 +39,17 @@ def load_bars(
     return loaded
 
 
+def load_bars_by_resolution(
+    registry: Registry,
+    bars_dir: Path,
+    resolutions: set[Resolution] | None = None,
+) -> dict[Resolution, dict[str, pd.DataFrame]]:
+    """Load canonical bars keyed by resolution."""
+    if resolutions is None:
+        resolutions = {Resolution.D1}
+    return {res: load_bars(registry, bars_dir, resolution=res) for res in resolutions}
+
+
 def evaluate_all(
     registry: Registry,
     config: EngineConfig,
@@ -48,13 +59,23 @@ def evaluate_all(
     dispatch: bool = True,
 ) -> EvaluateResult:
     conn = dbmod.init_db(config.db_path)
-    bars = load_bars(registry, config.bars_dir)
+    resolutions = {
+        condition.resolution
+        for strategy in registry.strategies.values()
+        for condition in strategy.conditions
+    }
+    bars_by_resolution = load_bars_by_resolution(registry, config.bars_dir, resolutions)
     outcomes: list[LifecycleOutcome] = []
     alerts_fired = 0
     try:
         for strategy in registry.strategies.values():
-            ctx = EvaluationContext(registry.instruments, bars)
             for condition in strategy.conditions:
+                bars = bars_by_resolution.get(condition.resolution, {})
+                ctx = EvaluationContext(
+                    registry.instruments,
+                    bars,
+                    resolution=condition.resolution,
+                )
                 if dry_run:
                     outcome = _evaluate_dry_run(strategy, condition, ctx, config, now=now)
                 else:

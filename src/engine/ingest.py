@@ -131,22 +131,28 @@ def ingest_all(
     config: EngineConfig,
     *,
     fixture_root: Path | None = None,
+    resolutions: list[Resolution] | None = None,
 ) -> list[IngestResult]:
     conn = dbmod.init_db(config.db_path)
     try:
         sync_instruments(conn, registry.instruments)
+        res_list = resolutions or _resolutions_for_registry(registry)
         results: list[IngestResult] = []
         for instrument in registry.instruments.values():
-            results.append(
-                ingest_instrument(
-                    conn,
-                    instrument,
-                    raw_bars_dir=config.raw_bars_dir,
-                    fixture_root=fixture_root,
-                    rate_limit_rpm=config.rate_limit_rpm,
-                    overlap_bars=config.overlap_bars,
+            for resolution in res_list:
+                if not _instrument_supports_resolution(instrument, resolution):
+                    continue
+                results.append(
+                    ingest_instrument(
+                        conn,
+                        instrument,
+                        raw_bars_dir=config.raw_bars_dir,
+                        resolution=resolution,
+                        fixture_root=fixture_root,
+                        rate_limit_rpm=config.rate_limit_rpm,
+                        overlap_bars=config.overlap_bars,
+                    )
                 )
-            )
         return results
     finally:
         conn.close()
@@ -223,3 +229,19 @@ def _as_utc(dt: datetime) -> datetime:
     if dt.tzinfo is None:
         return dt.replace(tzinfo=UTC)
     return dt.astimezone(UTC)
+
+
+def _resolutions_for_registry(registry: Registry) -> list[Resolution]:
+    resolutions = {Resolution.D1}
+    for instrument in registry.instruments.values():
+        if any(m.source.startswith("ccxt:") for m in instrument.sources):
+            resolutions.add(Resolution.H1)
+    return sorted(resolutions, key=lambda r: r.value)
+
+
+def _instrument_supports_resolution(instrument: Instrument, resolution: Resolution) -> bool:
+    if resolution == Resolution.D1:
+        if all(m.source.startswith("ccxt:") for m in instrument.sources):
+            return False
+        return True
+    return any(m.source.startswith("ccxt:") for m in instrument.sources)

@@ -44,8 +44,8 @@ class YFinanceSource(DataSource):
             path = self._fixture_root / "yfinance" / f"{mapping.symbol}.csv"
             return read_fixture_csv(path, self.name)
 
-        if resolution != Resolution.D1:
-            raise SourceError(f"{self.name}: only daily (1d) resolution is supported in v1")
+        if resolution not in {Resolution.D1, Resolution.H1}:
+            raise SourceError(f"{self.name}: unsupported resolution {resolution.value!r}")
 
         start_utc = _as_utc(start)
         end_utc = _as_utc(end)
