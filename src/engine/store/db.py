@@ -217,3 +217,126 @@ def list_undelivered_alert_ids(conn: sqlite3.Connection) -> list[int]:
 def mark_alert_delivered(conn: sqlite3.Connection, alert_id: int) -> None:
     conn.execute("UPDATE alerts SET delivered = 1 WHERE id = ?", (alert_id,))
     conn.commit()
+
+
+def list_catalysts(conn: sqlite3.Connection, strategy_id: str | None = None) -> list[sqlite3.Row]:
+    if strategy_id is None:
+        rows = conn.execute(
+            "SELECT * FROM catalysts ORDER BY strategy_id, date"
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT * FROM catalysts WHERE strategy_id = ? ORDER BY date",
+            (strategy_id,),
+        ).fetchall()
+    return list(rows)
+
+
+def get_catalyst_by_strategy_date(
+    conn: sqlite3.Connection,
+    strategy_id: str,
+    date: str,
+) -> sqlite3.Row | None:
+    return conn.execute(
+        "SELECT * FROM catalysts WHERE strategy_id = ? AND date = ?",
+        (strategy_id, date),
+    ).fetchone()
+
+
+def upsert_catalyst(
+    conn: sqlite3.Connection,
+    *,
+    strategy_id: str,
+    date: str,
+    event: str,
+    review: str,
+) -> int:
+    existing = get_catalyst_by_strategy_date(conn, strategy_id, date)
+    if existing is not None:
+        return int(existing["id"])
+    cur = conn.execute(
+        """
+        INSERT INTO catalysts (strategy_id, date, event, review, warned_at, reviewed_at)
+        VALUES (?, ?, ?, ?, NULL, NULL)
+        """,
+        (strategy_id, date, event, review),
+    )
+    conn.commit()
+    return int(cur.lastrowid)
+
+
+def mark_catalyst_warned(conn: sqlite3.Connection, catalyst_id: int, warned_at: datetime) -> None:
+    conn.execute(
+        "UPDATE catalysts SET warned_at = ? WHERE id = ?",
+        (_iso(warned_at), catalyst_id),
+    )
+    conn.commit()
+
+
+def mark_catalyst_reviewed(
+    conn: sqlite3.Connection,
+    catalyst_id: int,
+    reviewed_at: datetime,
+) -> None:
+    conn.execute(
+        "UPDATE catalysts SET reviewed_at = ? WHERE id = ?",
+        (_iso(reviewed_at), catalyst_id),
+    )
+    conn.commit()
+
+
+def insert_review(
+    conn: sqlite3.Connection,
+    *,
+    strategy_id: str,
+    premise_id: str,
+    verdict: str,
+    note: str | None = None,
+    ts: datetime | None = None,
+) -> int:
+    when = ts or datetime.now(UTC)
+    cur = conn.execute(
+        """
+        INSERT INTO reviews (ts, strategy_id, premise_id, verdict, note)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        (_iso(when), strategy_id, premise_id, verdict, note),
+    )
+    conn.commit()
+    return int(cur.lastrowid)
+
+
+def list_reviews(conn: sqlite3.Connection, strategy_id: str) -> list[sqlite3.Row]:
+    rows = conn.execute(
+        "SELECT * FROM reviews WHERE strategy_id = ? ORDER BY ts DESC, id DESC",
+        (strategy_id,),
+    ).fetchall()
+    return list(rows)
+
+
+def latest_review_verdicts(conn: sqlite3.Connection, strategy_id: str) -> dict[str, str]:
+    """Return the most recent verdict per premise for a strategy."""
+    rows = list_reviews(conn, strategy_id)
+    verdicts: dict[str, str] = {}
+    for row in rows:
+        premise_id = row["premise_id"]
+        if premise_id not in verdicts:
+            verdicts[premise_id] = row["verdict"]
+    return verdicts
+
+
+def last_review_ts(conn: sqlite3.Connection, strategy_id: str) -> datetime | None:
+    row = conn.execute(
+        "SELECT ts FROM reviews WHERE strategy_id = ? ORDER BY ts DESC LIMIT 1",
+        (strategy_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    return _parse_dt(row["ts"])
+
+
+def _parse_dt(value: str) -> datetime:
+    dt = datetime.fromisoformat(value)
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
