@@ -142,3 +142,62 @@ def upsert_instrument_row(
         (instrument_id, body_json, _utcnow()),
     )
     conn.commit()
+
+
+def get_condition_state(
+    conn: sqlite3.Connection,
+    strategy_id: str,
+    condition_id: str,
+) -> sqlite3.Row | None:
+    return conn.execute(
+        """
+        SELECT status, last_fired_at, cooldown_until, last_eval_bar_ts
+        FROM condition_state
+        WHERE strategy_id = ? AND condition_id = ?
+        """,
+        (strategy_id, condition_id),
+    ).fetchone()
+
+
+def upsert_condition_state(
+    conn: sqlite3.Connection,
+    strategy_id: str,
+    condition_id: str,
+    *,
+    status: str,
+    last_fired_at: datetime | None,
+    cooldown_until: datetime | None,
+    last_eval_bar_ts: datetime | None,
+) -> None:
+    conn.execute(
+        """
+        INSERT INTO condition_state (
+            strategy_id, condition_id, status,
+            last_fired_at, cooldown_until, last_eval_bar_ts
+        ) VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(strategy_id, condition_id) DO UPDATE SET
+            status = excluded.status,
+            last_fired_at = excluded.last_fired_at,
+            cooldown_until = excluded.cooldown_until,
+            last_eval_bar_ts = excluded.last_eval_bar_ts
+        """,
+        (
+            strategy_id,
+            condition_id,
+            status,
+            _iso(last_fired_at),
+            _iso(cooldown_until),
+            _iso(last_eval_bar_ts),
+        ),
+    )
+    conn.commit()
+
+
+def _iso(value: datetime | None) -> str | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=UTC)
+    else:
+        value = value.astimezone(UTC)
+    return value.isoformat()
